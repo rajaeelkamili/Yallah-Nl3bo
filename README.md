@@ -140,8 +140,6 @@ JWT_SECRET=your_super_secret_key_here
 PORT=3000
 ```
 
-> ⚠️ **Ne jamais committer le fichier `.env` !** Il est déjà dans le `.gitignore`.
-
 ---
 
 ## 📸 Screenshots
