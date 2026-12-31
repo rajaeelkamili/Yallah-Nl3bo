@@ -1,5 +1,5 @@
 // src/screens/ConditionsScreen.js
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,48 +11,72 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import client, { messageErreur } from '../api/client';
 import MoroccanBackground from './MoroccanBackground';
 
+const REGLES_DE_BASE = [
+  {
+    id: '1',
+    titre: 'Respect & Fair‑play',
+    texte:
+      "- Respect entre tous les joueurs, pas d’insultes ni de gestes agressifs.\n" +
+      "- Les décisions de l’organisateur ou du capitaine sont à respecter.\n" +
+      "- Garder une bonne ambiance avant, pendant et après le match.",
+  },
+  {
+    id: '2',
+    titre: 'Organisation du match',
+    texte:
+      "- Arrivée au terrain au moins 10 minutes avant le coup d’envoi.\n" +
+      "- Prévenir le groupe en cas de retard ou d’absence.\n" +
+      "- Respect du temps de jeu pour que tout le monde participe.",
+  },
+  {
+    id: '3',
+    titre: 'Cotisation & Matériel',
+    texte:
+      "- Cotisation fixe par joueur (terrain, ballons, eau…).\n" +
+      "- Prévoir tenue de sport adaptée et chaussures correctes.\n" +
+      "- Prendre soin du matériel collectif (ballons, chasubles).",
+  },
+  {
+    id: '4',
+    titre: 'Santé & Sécurité',
+    texte:
+      "- Chaque joueur est responsable de sa condition physique.\n" +
+      "- Signaler toute blessure ou malaise pendant le match.\n" +
+      "- Jeu dangereux interdit (tacles par derrière, coups volontaires, etc.).",
+  },
+];
+
 export default function ConditionsScreen() {
-  const [conditions, setConditions] = useState([
-    {
-      id: '1',
-      titre: 'Respect & Fair‑play',
-      texte:
-        "- Respect entre tous les joueurs, pas d’insultes ni de gestes agressifs.\n" +
-        "- Les décisions de l’organisateur ou du capitaine sont à respecter.\n" +
-        "- Garder une bonne ambiance avant, pendant et après le match.",
-    },
-    {
-      id: '2',
-      titre: 'Organisation du match',
-      texte:
-        "- Arrivée au terrain au moins 10 minutes avant le coup d’envoi.\n" +
-        "- Prévenir le groupe en cas de retard ou d’absence.\n" +
-        "- Respect du temps de jeu pour que tout le monde participe.",
-    },
-    {
-      id: '3',
-      titre: 'Cotisation & Matériel',
-      texte:
-        "- Cotisation fixe par joueur (terrain, ballons, eau…).\n" +
-        "- Prévoir tenue de sport adaptée et chaussures correctes.\n" +
-        "- Prendre soin du matériel collectif (ballons, chasubles).",
-    },
-    {
-      id: '4',
-      titre: 'Santé & Sécurité',
-      texte:
-        "- Chaque joueur est responsable de sa condition physique.\n" +
-        "- Signaler toute blessure ou malaise pendant le match.\n" +
-        "- Jeu dangereux interdit (tacles par derrière, coups volontaires, etc.).",
-    },
-  ]);
+  const [conditions, setConditions] = useState(REGLES_DE_BASE);
+  const [accepteesLe, setAccepteesLe] = useState(null);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [editingId, setEditingId] = useState(null); // null => ajout, sinon id à modifier
   const [titreInput, setTitreInput] = useState('');
   const [texteInput, setTexteInput] = useState('');
+
+  const recevoir = ({ data }) => {
+    if (data.regles) setConditions(data.regles);
+    setAccepteesLe(data.accepteesLe);
+  };
+
+  useEffect(() => {
+    client.get('/api/regles').then(recevoir)
+      .catch(e => Alert.alert('Erreur', messageErreur(e, 'Impossible de charger les règles')));
+  }, []);
+
+  const envoyer = async corps => {
+    try {
+      recevoir(await client.put('/api/regles', corps));
+      return true;
+    } catch (e) {
+      Alert.alert('Erreur', messageErreur(e, "Impossible d'enregistrer les règles"));
+      return false;
+    }
+  };
 
   const openAddModal = () => {
     setEditingId(null);
@@ -68,35 +92,15 @@ export default function ConditionsScreen() {
     setModalVisible(true);
   };
 
-  const saveCondition = () => {
-    if (!titreInput.trim() || !texteInput.trim()) {
-      return Alert.alert('Attention', 'Titre et texte sont obligatoires.');
-    }
+  const saveCondition = async () => {
+    const titre = titreInput.trim();
+    const texte = texteInput.trim();
+    if (!titre || !texte) return Alert.alert('Attention', 'Titre et texte sont obligatoires.');
 
-    if (editingId === null) {
-      // Ajout
-      const newCond = {
-        id: Date.now().toString(),
-        titre: titreInput.trim(),
-        texte: texteInput.trim(),
-      };
-      setConditions((prev) => [...prev, newCond]);
-    } else {
-      // Modification
-      setConditions((prev) =>
-        prev.map((c) =>
-          c.id === editingId
-            ? { ...c, titre: titreInput.trim(), texte: texteInput.trim() }
-            : c
-        )
-      );
-    }
-
-    setModalVisible(false);
-  };
-
-  const handleAccept = () => {
-    Alert.alert('Merci', 'Tu as accepté les conditions de jeu.');
+    const regles = editingId === null
+      ? [...conditions, { id: Date.now().toString(), titre, texte }]
+      : conditions.map(c => (c.id === editingId ? { ...c, titre, texte } : c));
+    if (await envoyer({ regles })) setModalVisible(false);
   };
 
   return (
@@ -131,9 +135,11 @@ export default function ConditionsScreen() {
           <Text style={styles.addBtnText}>Ajouter une condition</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.primaryBtn} onPress={handleAccept}>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => envoyer({ acceptees: true })} disabled={!!accepteesLe}>
           <Ionicons name="checkmark-circle" size={22} color="#fff" style={{ marginRight: 8 }} />
-          <Text style={styles.primaryBtnText}>J’ai lu et j’accepte</Text>
+          <Text style={styles.primaryBtnText}>
+            {accepteesLe ? `Acceptées le ${new Date(accepteesLe).toLocaleDateString('fr-FR')}` : 'J’ai lu et j’accepte'}
+          </Text>
         </TouchableOpacity>
       </ScrollView>
 

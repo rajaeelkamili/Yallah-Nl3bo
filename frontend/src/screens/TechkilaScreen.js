@@ -4,11 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import * as FileSystem from 'expo-file-system';
 import client from '../api/client';
+import { equipesAuHasard, equipesEquilibrees, cotisation, presentsAuMatch } from '../equipes';
+import { matchsAVenir, versDate } from '../dates';
 
 export default function TechkilaScreen() {
-  const [joueurs, setJoueurs] = useState([]);
+  const [vestiaire, setVestiaire] = useState([]);
+  const [matchs, setMatchs] = useState([]);
+  const [matchId, setMatchId] = useState(null); // null : tout le vestiaire
   const [teamA, setTeamA] = useState([]);
   const [teamB, setTeamB] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -20,16 +23,19 @@ export default function TechkilaScreen() {
   const fetchJoueurs = async () => {
     setLoading(true);
     try {
-      const response = await client.get('/api/players');
-      if (response.data.success) {
-        const data = response.data.players.map(p => ({
-          id: p._id,
-          nom: p.name || "Sans Nom",
-          position: p.position || "ATT",
-          note: Number(p.note) || 3,
-        }));
-        setJoueurs(data);
-      }
+      const [resJoueurs, resMatchs] = await Promise.all([
+        client.get('/api/players'),
+        client.get('/api/matches'),
+      ]);
+      setVestiaire(resJoueurs.data.players.map(p => ({
+        id: p._id,
+        nom: p.name,
+        position: p.position,
+        note: Math.min(5, Math.max(1, Math.round(p.note) || 3)),
+      })));
+      const aVenir = matchsAVenir(resMatchs.data.matches);
+      setMatchs(aVenir);
+      setMatchId(id => (aVenir.some(m => m._id === id) ? id : aVenir[0]?._id ?? null));
       setTeamA([]);
       setTeamB([]);
     } catch (error) {
@@ -43,35 +49,23 @@ export default function TechkilaScreen() {
     if (isFocused) fetchJoueurs();
   }, [isFocused]);
 
-  // --- ZHER : mélange aléatoire ---
-  const genererZher = () => {
-    if (joueurs.length < 2) return Alert.alert("Hops !", "Pas assez de joueurs !");
-    const shuffled = [...joueurs].sort(() => Math.random() - 0.5);
-    const mid = Math.ceil(shuffled.length / 2);
-    setTeamA(shuffled.slice(0, mid));
-    setTeamB(shuffled.slice(mid));
+  const match = matchs.find(m => m._id === matchId);
+  const joueurs = match ? presentsAuMatch(match, vestiaire) : vestiaire;
+  const prixParJoueur = match && cotisation(match.prixTotal, match.feuilleDeMatch.filter(l => l.present).length);
+  const jour = match ? versDate(match.date, match.heure) : new Date();
+
+  const choisirMatch = id => {
+    setMatchId(id);
+    setTeamA([]);
+    setTeamB([]);
   };
 
-  // --- MIZAN : équilibrer par étoiles ---
-  const genererMizan = () => {
+  // Zher : au hasard. Mizan : équilibré.
+  const former = methode => {
     if (joueurs.length < 2) return Alert.alert("Hops !", "Pas assez de joueurs !");
-
-    const sorted = [...joueurs].sort((a, b) => b.note - a.note);
-    let A = [], B = [];
-    let sumA = 0, sumB = 0;
-
-    sorted.forEach(j => {
-      if (sumA <= sumB) {
-        A.push(j);
-        sumA += j.note;
-      } else {
-        B.push(j);
-        sumB += j.note;
-      }
-    });
-
-    setTeamA(A);
-    setTeamB(B);
+    const [a, b] = methode(joueurs);
+    setTeamA(a);
+    setTeamB(b);
   };
 
   // --- PARTAGE IMAGE WHATSAPP ---
@@ -96,10 +90,6 @@ export default function TechkilaScreen() {
         setSharing(false);
         return;
       }
-
-      // Créer un message d'accompagnement
-      const date = new Date().toLocaleDateString('fr-FR');
-      const message = `🔥 Yallah Nal3bo - MATCH DU ${date} 🔥\n💰 Cotisation : 30 DH / Tête\n⏳ Soyez à l'heure !`;
 
       // Partager l'image
       await Sharing.shareAsync(uri, {
@@ -132,17 +122,38 @@ export default function TechkilaScreen() {
         <View style={styles.header}>
           <Text style={styles.title}>⚖️ Techkila</Text>
           <Text style={styles.subtitle}>
-            {loading ? "Chargement..." : `${joueurs.length} joueurs dans le vestiaire`}
+            {loading ? "Chargement..." : `${joueurs.length} joueurs ${match ? 'présents' : 'dans le vestiaire'}`}
           </Text>
         </View>
 
+        {matchs.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.choix}>
+            {[...matchs, null].map(m => {
+              const actif = matchId === (m?._id ?? null);
+              return (
+                <TouchableOpacity
+                  key={m?._id ?? 'tous'}
+                  style={[styles.choixBtn, actif && styles.choixBtnActif]}
+                  onPress={() => choisirMatch(m?._id ?? null)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: actif }}
+                >
+                  <Text style={[styles.choixTexte, actif && { color: '#fff' }]}>
+                    {m ? `${versDate(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${m.heure}` : 'Tout le vestiaire'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
         {/* Boutons de génération */}
         <View style={styles.btnGroup}>
-          <TouchableOpacity style={[styles.btn, styles.btnZher]} onPress={genererZher}>
+          <TouchableOpacity style={[styles.btn, styles.btnZher]} onPress={() => former(equipesAuHasard)}>
             <Ionicons name="dice" size={24} color="#fff" />
             <Text style={styles.btnText}>Zher (Hasard)</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.btn, styles.btnMizan]} onPress={genererMizan}>
+          <TouchableOpacity style={[styles.btn, styles.btnMizan]} onPress={() => former(equipesEquilibrees)}>
             <Ionicons name="stats-chart" size={24} color="#fff" />
             <Text style={styles.btnText}>Mizan (Équilibré)</Text>
           </TouchableOpacity>
@@ -160,9 +171,9 @@ export default function TechkilaScreen() {
                 >
                   {/* En-tête avec date et titre */}
                   <View style={styles.matchHeader}>
-                    <Text style={styles.matchTitle}>🔥 Yallah Nal3bo 🔥</Text>
+                    <Text style={styles.matchTitle}>🔥 Yallah Nl3bo 🔥</Text>
                     <Text style={styles.matchDate}>
-                      {new Date().toLocaleDateString('fr-FR', { 
+                      {jour.toLocaleDateString('fr-FR', { 
                         weekday: 'long', 
                         day: 'numeric', 
                         month: 'long' 
@@ -252,13 +263,15 @@ export default function TechkilaScreen() {
 
                   {/* Footer avec infos */}
                   <View style={styles.matchFooter}>
-                    <View style={styles.infoRow}>
-                      <Ionicons name="cash" size={16} color="#ffd700" />
-                      <Text style={styles.infoText}>30 DH / Tête</Text>
-                    </View>
+                    {match && (
+                      <View style={styles.infoRow}>
+                        <Ionicons name="cash" size={16} color="#ffd700" />
+                        <Text style={styles.infoText}>{prixParJoueur} DH / Tête</Text>
+                      </View>
+                    )}
                     <View style={styles.infoRow}>
                       <Ionicons name="time" size={16} color="#ffd700" />
-                      <Text style={styles.infoText}>Soyez à l'heure !</Text>
+                      <Text style={styles.infoText}>{match ? `${match.heure}, soyez à l'heure !` : "Soyez à l'heure !"}</Text>
                     </View>
                   </View>
                 </ImageBackground>
@@ -321,6 +334,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600'
   },
+  choix: { marginBottom: 15, flexGrow: 0 },
+  choixBtn: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: '#d5dbdb', marginRight: 8 },
+  choixBtnActif: { backgroundColor: '#1a472a', borderColor: '#1a472a' },
+  choixTexte: { color: '#2c3e50', fontWeight: '600' },
   btnGroup: { 
     flexDirection: 'row', 
     justifyContent: 'space-between', 
