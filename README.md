@@ -184,10 +184,10 @@ Aucune base à installer : les tests de l'API utilisent un petit remplaçant de 
 ![Edit Condition](docs/screenshots/image-8.png)
 ---
 
-## 👩‍💻 Auteure
+## 👩‍💻 Auteures
 
-**Rajae El Kamili**  
-[GitHub](https://github.com/rajaeelkamili) · [LinkedIn](https://linkedin.com/in/rajae-elkamili)
+**Rajae Elkamili** : [GitHub](https://github.com/rajaeelkamili) · [LinkedIn](https://linkedin.com/in/rajae-elkamili)  
+**Ibtissam Iraoui** : [GitHub](https://github.com/IbtissamIraoui)
 
 ---
 
