@@ -9,6 +9,7 @@ import {
   Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useIsFocused } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 import client from "../api/client";
@@ -22,7 +23,7 @@ const CITATIONS = [
   "Sir tmarki, matb9ach t'dribbli ! 🥅",
 ];
 
-export default function HomeScreen({ navigation }) {
+export default function HomeScreen({ navigation, setIsLoggedIn }) {
   const [caisse, setCaisse] = useState(0);
   const [prochainMatch, setProchainMatch] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -44,22 +45,9 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
-  // TODO: adapte cette fonction à ta logique d'auth (AsyncStorage, contexte, etc.)
   const handleLogout = async () => {
-    try {
-      // exemple : await AsyncStorage.removeItem("token");
-      // éventuellement appeler ton API /logout
-      navigation.reset({
-        index: 0,
-        routes: [{ name: "Login" }],
-      });
-    } catch (e) {
-      console.log("Erreur logout:", e);
-    }
-  };
-
-  const goToProfile = () => {
-    navigation.navigate("Profile"); // assure-toi que l'écran existe dans ton navigator
+    await AsyncStorage.removeItem("token");
+    setIsLoggedIn(false);
   };
 
   useEffect(() => {
@@ -93,6 +81,10 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.appName}>Yallah Nl3bo</Text>
             <Text style={styles.subtitle}>Bonjour l'équipe !</Text>
           </View>
+          <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} accessibilityRole="button">
+            <Ionicons name="log-out-outline" size={16} color="#fff" />
+            <Text style={styles.logoutText}>Quitter</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.quoteContainer}>
@@ -130,7 +122,7 @@ export default function HomeScreen({ navigation }) {
               📍 {prochainMatch.terrain}
             </Text>
             <Text style={styles.matchInfo}>
-              👥 {prochainMatch.feuilleDeMatch?.length || 0} Inscrits
+              👥 {prochainMatch.feuilleDeMatch.filter(l => l.present).length} présents
             </Text>
             <TouchableOpacity
               style={styles.button}

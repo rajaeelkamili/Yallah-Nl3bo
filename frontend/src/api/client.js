@@ -2,30 +2,26 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SERVER_IP } from '../config';
 
-console.log("📡 ADRESSE DU SERVEUR CONFIGURÉE :", SERVER_IP);
+const client = axios.create({ baseURL: SERVER_IP, timeout: 10000 });
 
-const client = axios.create({
-  baseURL: SERVER_IP,
-  timeout: 10000,
-});
-
-client.interceptors.request.use(async (config) => {
+client.interceptors.request.use(async config => {
   const token = await AsyncStorage.getItem('token');
-  
-  // LE MOUCHARD : Affiche l'URL complète dans le terminal
-  const fullUrl = `${config.baseURL}${config.url}`;
-  console.log(`🚀 TENTATIVE D'APPEL : ${config.method.toUpperCase()} ${fullUrl}`);
-  
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-    console.log("🔑 Token ajouté !");
-  } else {
-    console.log("⚠️ Pas de token trouvé (Est-ce que tu es connecté ?)");
-  }
-  
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
-}, (error) => {
-  return Promise.reject(error);
 });
+
+// Appelé quand la session n'est plus valable : l'application revient à la connexion.
+let sessionFinie = () => {};
+export const surSessionFinie = fonction => { sessionFinie = fonction; };
+
+client.interceptors.response.use(reponse => reponse, async erreur => {
+  if (erreur.response?.status === 401 && erreur.config?.headers?.Authorization) {
+    await AsyncStorage.removeItem('token');
+    sessionFinie();
+  }
+  return Promise.reject(erreur);
+});
+
+export const messageErreur = (erreur, defaut) => erreur?.response?.data?.msg || defaut;
 
 export default client;

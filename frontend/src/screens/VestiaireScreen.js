@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   View, Text, FlatList, StyleSheet, TextInput, TouchableOpacity, Modal, Alert, ActivityIndicator,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
-import client from '../api/client';
+import client, { messageErreur } from '../api/client';
 import MoroccanBackground from './MoroccanBackground';
 
 
@@ -42,7 +43,7 @@ export default function VestiaireScreen() {
 
   const [nickname, setNickname] = useState('');
   const [position, setPosition] = useState('ATT');
-  const [skill, setSkill] = useState('3');
+  const [skill, setSkill] = useState(3);
   const [traits, setTraits] = useState('');
 
   const isFocused = useIsFocused();
@@ -81,7 +82,7 @@ export default function VestiaireScreen() {
     setEditingPlayer(player);
     setNickname(player.nickname);
     setPosition(player.position);
-    setSkill(String(player.skill));
+    setSkill(Math.min(5, Math.max(1, Math.round(player.skill))));
     setTraits(player.traits);
     setShowModal(true);
   };
@@ -90,7 +91,7 @@ export default function VestiaireScreen() {
     setEditingPlayer(null);
     setNickname('');
     setPosition('ATT');
-    setSkill('3');
+    setSkill(3);
     setTraits('');
     setShowModal(true);
   };
@@ -104,7 +105,7 @@ export default function VestiaireScreen() {
         await client.put(`/api/players/${editingPlayer.id}`, {
           name: nickname,
           position: position,
-          note: Number(skill),
+          note: skill,
           traits: traits
         });
         Alert.alert('Succès', 'Joueur modifié !');
@@ -113,17 +114,17 @@ export default function VestiaireScreen() {
         await client.post('/api/players', {
           name: nickname,
           position: position,
-          note: Number(skill),
+          note: skill,
           traits: traits
         });
         Alert.alert('Succès', 'Joueur ajouté au vestiaire !');
       }
       setShowModal(false);
       fetchPlayers();
-      setNickname(''); setPosition('ATT'); setSkill('3'); setTraits('');
+      setNickname(''); setPosition('ATT'); setSkill(3); setTraits('');
       setEditingPlayer(null);
     } catch (error) {
-      Alert.alert('Erreur', editingPlayer ? 'Impossible de modifier le joueur' : 'Impossible dajouter le joueur');
+      Alert.alert('Erreur', messageErreur(error, "Impossible d'enregistrer le joueur"));
     }
   };
 
@@ -195,7 +196,7 @@ export default function VestiaireScreen() {
   return (
     <View style={styles.container}>
       <MoroccanBackground />
-      <Text style={styles.title}>Vestiaire Kora Time</Text>
+      <Text style={styles.title}>Vestiaire</Text>
       <TextInput 
         style={styles.search} 
         placeholder="Chercher un joueur..." 
@@ -241,13 +242,21 @@ export default function VestiaireScreen() {
               ))}
             </View>
 
-            <TextInput 
-              style={styles.input} 
-              placeholder="Niveau (1 à 5)" 
-              keyboardType="numeric" 
-              value={skill} 
-              onChangeText={setSkill} 
-            />
+            <Text style={styles.inputLabel}>Niveau :</Text>
+            <View style={styles.positionButtons}>
+              {[1, 2, 3, 4, 5].map(n => (
+                <TouchableOpacity
+                  key={n}
+                  onPress={() => setSkill(n)}
+                  style={styles.starBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Niveau ${n} sur 5`}
+                  accessibilityState={{ selected: skill === n }}
+                >
+                  <Ionicons name={n <= skill ? 'star' : 'star-outline'} size={30} color={COLORS.gold} />
+                </TouchableOpacity>
+              ))}
+            </View>
             <TextInput 
               style={styles.input} 
               placeholder="Trait spécial (ex: Dribbleur fou)" 
@@ -381,6 +390,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', 
     marginHorizontal: 4 
   },
+  starBtn: { padding: 7 },
   positionBtnActive: { backgroundColor: COLORS.accent },
   positionBtnText: { color: '#333', fontWeight: '600' },
   input: { 

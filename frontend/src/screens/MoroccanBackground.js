@@ -6,7 +6,7 @@ const { width, height } = Dimensions.get('window');
 
 // Liste de stickers foot (icônes)
 const FOOTBALL_ICONS = [
-  'football',
+  'soccer',
   'trophy',
   'whistle',
   'soccer-field',

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert,Image, } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import client from '../api/client';
+import client, { messageErreur } from '../api/client';
 
 export default function LoginScreen({ setIsLoggedIn }) {
   const [email, setEmail] = useState('');
@@ -27,7 +27,7 @@ export default function LoginScreen({ setIsLoggedIn }) {
         }
       }
     } catch (err) {
-      Alert.alert("Erreur", err.response?.data?.msg || "Problème de connexion");
+      Alert.alert("Erreur", messageErreur(err, "Serveur injoignable"));
     }
   };
 
@@ -44,8 +44,8 @@ export default function LoginScreen({ setIsLoggedIn }) {
       {isRegistering && (
         <TextInput placeholder="Nom complet" style={styles.input} value={fullname} onChangeText={setFullname} />
       )}
-      <TextInput placeholder="Email" style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" />
-      <TextInput placeholder="Mot de passe" style={styles.input} secureTextEntry value={password} onChangeText={setPassword} />
+      <TextInput placeholder="Email" style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <TextInput placeholder={isRegistering ? "Mot de passe (8 caractères au moins)" : "Mot de passe"} style={styles.input} secureTextEntry value={password} onChangeText={setPassword} />
 
       <TouchableOpacity style={styles.btn} onPress={handleAuth}>
         <Text style={styles.btnText}>{isRegistering ? "S'INSCRIRE" : "SE CONNECTER"}</Text>

@@ -18,14 +18,15 @@
 
 ## ✨ Fonctionnalités
 
-- 🔐 **Authentification** — Inscription / connexion sécurisée avec JWT
-- 🏠 **Accueil** — Vue d'ensemble des matchs disponibles
-- ⚽ **Gestion de matchs** — Création, rejoindre et suivre un match en temps réel
-- 👕 **Vestiaire** — Gestion des équipes et des joueurs
-- 🎯 **Techkila** — Formation tactique des équipes
-- 📋 **Conditions** — Règles du jeu et conditions de participation
-- 🗺️ **Carte** — Localisation des terrains avec react-native-maps
-- 🔊 **Ambiance** — Sons et animations football (Lottie, expo-av)
+- 🔐 **Comptes séparés** — chaque organisateur ne voit que ses joueurs, ses matchs et ses règles
+- 🏠 **Accueil** — le prochain match à venir et la caisse
+- ⚽ **Matchs** — présences, cotisation par joueur, montants payés et reste à payer
+- 👕 **Vestiaire** — joueurs, postes et notes de 1 à 5
+- 🎯 **Techkila** — équipes tirées au sort (*Zher*) ou équilibrées (*Mizan*) parmi les présents du match, à partager en image
+- 📋 **Conditions** — règles du jeu modifiables et enregistrées
+- 🗺️ **Position du terrain** — enregistrée avec le match, à ouvrir dans la carte ou à envoyer par WhatsApp
+
+**Mizan** donne le même nombre de joueurs à chaque équipe, partage les gardiens, puis cherche le plus petit écart de notes possible. Les tests comparent son résultat à tous les partages possibles sur 200 groupes.
 
 ---
 
@@ -61,10 +62,11 @@
 ```
 YallahNl3bo/
 ├── backend/
-│   ├── models/
-│   │   ├── Match.js
-│   │   └── Player.js
-│   ├── server.js
+│   ├── models/             ← User, Player, Match
+│   ├── scripts/attribuer.js
+│   ├── test/
+│   ├── app.js              ← routes de l'API
+│   ├── server.js           ← démarrage
 │   ├── .env.example        ← à renommer en .env
 │   └── package.json
 └── frontend/
@@ -81,7 +83,10 @@ YallahNl3bo/
     │   │   ├── VestiaireScreen.js
     │   │   ├── ConditionsScreen.js
     │   │   └── MoroccanBackground.js
+    │   ├── equipes.js      ← formation des équipes
+    │   ├── dates.js
     │   └── config.js
+    ├── test/
     ├── App.js
     └── package.json
 ```
@@ -106,12 +111,12 @@ npm install
 
 # Configurer l'environnement
 cp .env.example .env
-# Éditer .env avec vos valeurs
+npm run secret        # copier le résultat dans JWT_SECRET
 
 # Lancer le serveur
-node server.js
-# ou avec nodemon :
-npx nodemon server.js
+npm start
+# ou, avec redémarrage automatique :
+npm run dev
 ```
 
 ### Frontend
@@ -136,9 +141,24 @@ Créer un fichier `.env` dans `backend/` à partir du fichier `.env.example` :
 
 ```env
 MONGODB_URI=mongodb://127.0.0.1:27017/koratime
-JWT_SECRET=your_super_secret_key_here
+JWT_SECRET=            # au moins 32 caractères : npm run secret
 PORT=3000
 ```
+
+Le serveur ne démarre pas sans secret assez long. L'application trouve seule l'adresse de l'ordinateur qui lance Expo ; pour un autre serveur, donner `EXPO_PUBLIC_API_URL=http://adresse:3000`.
+
+**Données d'avant la séparation des comptes** : `npm run attribuer -- email@exemple.com` les donne à ce compte.
+
+---
+
+## ✅ Tests
+
+```bash
+cd backend && npm test     # API : comptes, connexion, matchs, paiements
+cd frontend && npm test    # équipes, cotisation, dates
+```
+
+Aucune base à installer : les tests de l'API utilisent un petit remplaçant de MongoDB en mémoire. Sur GitHub, ils tournent aussi sur un vrai MongoDB.
 
 ---
 
@@ -164,10 +184,10 @@ PORT=3000
 ![Edit Condition](docs/screenshots/image-8.png)
 ---
 
-## 👩‍💻 Auteure
+## 👩‍💻 Auteures
 
-**Rajae El Kamili**  
-[GitHub](https://github.com/rajaeelkamili) · [LinkedIn](https://linkedin.com/in/rajae-elkamili)
+**Rajae Elkamili** : [GitHub](https://github.com/rajaeelkamili) · [LinkedIn](https://linkedin.com/in/rajae-elkamili)  
+**Ibtissam Iraoui** : [GitHub](https://github.com/IbtissamIraoui)
 
 ---
 

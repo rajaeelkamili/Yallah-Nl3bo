@@ -17,6 +17,7 @@ import HomeScreen from "./src/screens/HomeScreen";
 import VestiaireScreen from "./src/screens/VestiaireScreen";
 import MatchScreen from "./src/screens/MatchScreen";
 import TechkilaScreen from "./src/screens/TechkilaScreen";
+import { surSessionFinie } from "./src/api/client";
 import Loader from "./src/components/Loader";
 import ConditionsScreen from './src/screens/ConditionsScreen';
 
@@ -85,6 +86,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    surSessionFinie(() => setIsLoggedIn(false));
     const checkLogin = async () => {
       try {
         const token = await AsyncStorage.getItem("token");

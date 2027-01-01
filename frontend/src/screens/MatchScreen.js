@@ -16,10 +16,35 @@ import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { Audio } from 'expo-av';
 import * as Location from 'expo-location';
-import client from '../api/client';
+import client, { messageErreur } from '../api/client';
+import { cotisation } from '../equipes';
+import { jourLocal, heureLocale, versDate } from '../dates';
 import Loader from '../components/Loader';
 import MapView, { Marker } from 'react-native-maps';
 import DateTimePicker from '@react-native-community/datetimepicker';
+
+const aUnePosition = lieu => lieu?.latitude != null && lieu?.longitude != null;
+
+// Le montant part au serveur quand la saisie est finie, pas à chaque chiffre.
+function ChampMontant({ montant, onValider, ...props }) {
+  const [saisie, setSaisie] = useState(null);
+  const valider = () => {
+    const valeur = Number(saisie?.replace(',', '.'));
+    if (saisie?.trim() && Number.isFinite(valeur) && valeur >= 0 && valeur !== montant) onValider(valeur);
+    setSaisie(null);
+  };
+  return (
+    <TextInput
+      {...props}
+      keyboardType="numeric"
+      placeholder={String(montant)}
+      value={saisie ?? String(montant)}
+      onFocus={() => setSaisie('')}
+      onChangeText={setSaisie}
+      onBlur={valider}
+    />
+  );
+}
 
 export default function MatchScreen() {
   const [loading, setLoading] = useState(false);
@@ -34,7 +59,6 @@ export default function MatchScreen() {
   // Date / time
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [tempDate, setTempDate] = useState(new Date());
 
   // Location
   const [currentLocation, setCurrentLocation] = useState(null);
@@ -45,33 +69,14 @@ export default function MatchScreen() {
     heure: '',
     prixTotal: '300',
     terrain: 'City Foot',
-    location: null,
+    localisation: null,
   });
 
   const isFocused = useIsFocused();
 
-  // ================== HELPER: GET PLAYER INFO ==================
-  
-  const getPlayerInfo = (joueurId) => {
-    // Si c'est déjà un objet avec name
-    if (joueurId && typeof joueurId === 'object' && joueurId.name) {
-      return {
-        id: joueurId._id || joueurId.id,
-        name: joueurId.name
-      };
-    }
-    
-    // Si c'est juste un ID string, chercher dans la liste des joueurs
-    if (typeof joueurId === 'string') {
-      const player = players.find(p => p._id === joueurId || p.id === joueurId);
-      return {
-        id: joueurId,
-        name: player ? player.name : 'Joueur inconnu'
-      };
-    }
-    
-    return { id: null, name: 'Joueur inconnu' };
-  };
+  // Nom à jour du joueur, ou celui gardé sur la feuille s'il a quitté le vestiaire
+  const nomJoueur = ligne =>
+    players.find(p => p._id === ligne.joueurId)?.name || ligne.nom || 'Ancien joueur';
 
   // ================== LOAD DATA ==================
 
@@ -82,8 +87,6 @@ export default function MatchScreen() {
         client.get('/api/matches'),
         client.get('/api/players'),
       ]);
-      console.log('MATCHES ===>', resMatches.data);
-      console.log('PLAYERS ===>', resPlayers.data);
       
       if (resMatches.data.success) {
         setMatches(resMatches.data.matches || []);
@@ -105,30 +108,17 @@ export default function MatchScreen() {
 
   // ================== DATE / TIME ==================
 
+  const dateChoisie = versDate(newMatch.date, newMatch.heure);
+
+  // iPhone : une seule roue date et heure. Android : le jour, puis l'heure.
   const onDateTimeChange = (event, selected) => {
-    if (!selected) {
+    if (Platform.OS === 'android') {
+      const jourFini = showDatePicker;
       setShowDatePicker(false);
-      setShowTimePicker(false);
-      return;
+      setShowTimePicker(jourFini && event.type === 'set');
     }
-
-    if (showDatePicker) {
-      setTempDate(selected);
-      setShowDatePicker(false);
-      setShowTimePicker(true);
-    } else if (showTimePicker) {
-      const dateStr = tempDate.toISOString().split('T')[0];
-      const hours = selected.getHours().toString().padStart(2, '0');
-      const minutes = selected.getMinutes().toString().padStart(2, '0');
-
-      setNewMatch(prev => ({
-        ...prev,
-        date: dateStr,
-        heure: `${hours}:${minutes}`,
-      }));
-
-      setShowTimePicker(false);
-    }
+    if (!selected || event.type === 'dismissed') return;
+    setNewMatch(prev => ({ ...prev, date: jourLocal(selected), heure: heureLocale(selected) }));
   };
 
   // ================== LOCATION ==================
@@ -164,7 +154,7 @@ export default function MatchScreen() {
             onPress: () => {
               setNewMatch(prev => ({
                 ...prev,
-                location: { latitude, longitude },
+                localisation: { latitude, longitude },
               }));
               setLocationMode(false);
             },
@@ -180,12 +170,12 @@ export default function MatchScreen() {
   };
 
   const shareLocationWhatsApp = match => {
-    if (!match.location || !match.location.latitude || !match.location.longitude) {
+    if (!aUnePosition(match.localisation)) {
       Alert.alert('Erreur', 'Aucune localisation disponible pour ce match');
       return;
     }
 
-    const { latitude, longitude } = match.location;
+    const { latitude, longitude } = match.localisation;
     const mapUrl = `https://maps.google.com/?q=${latitude},${longitude}`;
     const message = `⚽ Match du ${match.date} à ${match.heure}\n🏟️ ${match.terrain}\n📍 Localisation: ${mapUrl}`;
 
@@ -212,7 +202,7 @@ export default function MatchScreen() {
   };
 
   const openInGoogleMaps = location => {
-    if (!location || !location.latitude || !location.longitude) {
+    if (!aUnePosition(location)) {
       Alert.alert('Erreur', 'Localisation invalide');
       return;
     }
@@ -248,25 +238,33 @@ export default function MatchScreen() {
         heure: match.heure || '',
         prixTotal: match.prixTotal?.toString() || '300',
         terrain: match.terrain || 'City Foot',
-        location: match.location || null,
+        localisation: aUnePosition(match.localisation) ? match.localisation : null,
       });
     } else {
       setEditingMatch(null);
-      const now = new Date();
-      const defaultDate = now.toISOString().split('T')[0];
+      // Ce soir à 20 h, ou demain s'il est déjà trop tard
       const defaultTime = '20:00';
+      const jour = new Date();
+      if (heureLocale(jour) >= defaultTime) jour.setDate(jour.getDate() + 1);
+      const defaultDate = jourLocal(jour);
 
       setNewMatch({
         date: defaultDate,
         heure: defaultTime,
         prixTotal: '300',
         terrain: 'City Foot',
-        location: null,
+        localisation: null,
       });
     }
+    setCurrentLocation(aUnePosition(match?.localisation) ? match.localisation : null);
+    setShowDatePicker(false);
+    setShowTimePicker(false);
     setLocationMode(false);
     setShowModal(true);
   };
+
+  const remplacerMatch = match =>
+    setMatches(prev => prev.map(m => (m._id === match._id ? match : m)));
 
   const handleCreateMatch = async () => {
     if (!newMatch.date || !newMatch.heure) {
@@ -281,13 +279,6 @@ export default function MatchScreen() {
       return Alert.alert('Erreur', "Format d'heure invalide (HH:MM)");
     }
 
-    const feuilleDeMatch = players.map(p => ({
-      joueurId: p._id,
-      present: true,
-      paye: false,
-      montantPaye: 0,
-    }));
-
     setLoading(true);
     try {
       const matchData = {
@@ -295,7 +286,7 @@ export default function MatchScreen() {
         heure: newMatch.heure,
         terrain: newMatch.terrain,
         prixTotal: Number(newMatch.prixTotal),
-        location: newMatch.location,
+        localisation: newMatch.localisation || { latitude: null, longitude: null },
       };
 
       if (editingMatch) {
@@ -303,28 +294,12 @@ export default function MatchScreen() {
           `/api/matches/${editingMatch._id}`,
           matchData,
         );
-        console.log('update match res', res.data);
+        remplacerMatch(res.data.match);
         
-        // Mise à jour locale
-        setMatches(prev =>
-          prev.map(m =>
-            m._id === editingMatch._id ? { ...m, ...matchData } : m,
-          ),
-        );
         Alert.alert('Succès', 'Match modifié avec succès');
       } else {
-        const res = await client.post('/api/matches', {
-          ...matchData,
-          feuilleDeMatch,
-        });
-        console.log('create match res', res.data);
-        
-        if (res.data?.match) {
-          setMatches(prev => [res.data.match, ...prev]);
-        } else if (res.data?.success) {
-          // Recharger les données si la structure est différente
-          await loadData();
-        }
+        const res = await client.post('/api/matches', matchData);
+        setMatches(prev => [res.data.match, ...prev]);
 
         try {
           const { sound } = await Audio.Sound.createAsync(
@@ -345,16 +320,11 @@ export default function MatchScreen() {
         heure: '',
         prixTotal: '300',
         terrain: 'City Foot',
-        location: null,
+        localisation: null,
       });
     } catch (e) {
       console.log('handleCreateMatch error', e?.response?.data || e.message);
-      Alert.alert(
-        'Erreur',
-        editingMatch
-          ? 'Impossible de modifier le match'
-          : 'Impossible de créer le match',
-      );
+      Alert.alert('Erreur', messageErreur(e, "Impossible d'enregistrer le match"));
     } finally {
       setLoading(false);
     }
@@ -373,7 +343,6 @@ export default function MatchScreen() {
             setLoading(true);
             try {
               const res = await client.delete(`/api/matches/${match._id}`);
-              console.log('delete res', res.data);
               
               // Vérifier si la suppression a réussi
               if (res.data?.success !== false) {
@@ -399,114 +368,33 @@ export default function MatchScreen() {
 
   // ================== PRÉSENCE & PAIEMENT ==================
 
-  const togglePresence = async (matchId, joueurId) => {
-    const match = matches.find(m => m._id === matchId);
-    if (!match) return;
-
-    const updatedFeuille = match.feuilleDeMatch.map(j => {
-      const playerInfo = getPlayerInfo(j.joueurId);
-      if (playerInfo.id === joueurId) {
-        return { ...j, present: !j.present };
-      }
-      return j;
-    });
-
-    // Update local state pour feedback immédiat
-    setMatches(prev =>
-      prev.map(m =>
-        m._id === matchId ? { ...m, feuilleDeMatch: updatedFeuille } : m,
-      ),
-    );
-
-    setLoading(true);
+  // Change une seule ligne : l'écran réagit tout de suite, puis suit la réponse du serveur.
+  const modifierLigne = async (match, ligne, changement) => {
+    const appliquer = c =>
+      setMatches(prev =>
+        prev.map(m =>
+          m._id !== match._id
+            ? m
+            : { ...m, feuilleDeMatch: m.feuilleDeMatch.map(l => (l._id === ligne._id ? { ...l, ...c } : l)) },
+        ),
+      );
+    appliquer(changement);
     try {
-      await client.put(`/api/matches/${matchId}`, {
-        ...match,
-        feuilleDeMatch: updatedFeuille,
-      });
+      const res = await client.patch(`/api/matches/${match._id}/feuille/${ligne._id}`, changement);
+      appliquer(res.data.ligne);
     } catch (e) {
-      console.log('togglePresence error', e?.response?.data || e.message);
-      Alert.alert('Erreur', 'Impossible de modifier la présence');
-      loadData(); // rollback
-    } finally {
-      setLoading(false);
+      Alert.alert('Erreur', messageErreur(e, "Impossible d'enregistrer ce changement"));
+      loadData();
     }
   };
 
-  const togglePaye = async (matchId, joueurId) => {
-    const match = matches.find(m => m._id === matchId);
-    if (!match) return;
-
-    const playersPresent = match.feuilleDeMatch.filter(j => j.present).length;
-    const montantParJoueur =
-      playersPresent > 0 ? Math.round(match.prixTotal / playersPresent) : 0;
-
-    const updatedFeuille = match.feuilleDeMatch.map(j => {
-      const playerInfo = getPlayerInfo(j.joueurId);
-      if (playerInfo.id === joueurId) {
-        const newPaye = !j.paye;
-        return {
-          ...j,
-          paye: newPaye,
-          montantPaye: newPaye ? montantParJoueur : 0,
-        };
-      }
-      return j;
-    });
-
-    setMatches(prev =>
-      prev.map(m =>
-        m._id === matchId ? { ...m, feuilleDeMatch: updatedFeuille } : m,
-      ),
-    );
-
-    setLoading(true);
+  const inscrire = async (match, joueur) => {
     try {
-      await client.put(`/api/matches/${matchId}`, {
-        ...match,
-        feuilleDeMatch: updatedFeuille,
-      });
+      const res = await client.post(`/api/matches/${match._id}/feuille`, { joueurId: joueur._id });
+      remplacerMatch(res.data.match);
     } catch (e) {
-      console.log('togglePaye error', e?.response?.data || e.message);
-      Alert.alert('Erreur', 'Impossible de modifier le paiement');
+      Alert.alert('Erreur', messageErreur(e, "Impossible d'inscrire ce joueur"));
       loadData();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const updatePaymentAmount = async (matchId, joueurId, amount) => {
-    const match = matches.find(m => m._id === matchId);
-    if (!match) return;
-
-    const value = parseFloat(amount) || 0;
-
-    const updatedFeuille = match.feuilleDeMatch.map(j => {
-      const playerInfo = getPlayerInfo(j.joueurId);
-      if (playerInfo.id === joueurId) {
-        return { ...j, montantPaye: value, paye: value > 0 };
-      }
-      return j;
-    });
-
-    setMatches(prev =>
-      prev.map(m =>
-        m._id === matchId ? { ...m, feuilleDeMatch: updatedFeuille } : m,
-      ),
-    );
-
-    setLoading(true);
-    try {
-      await client.put(`/api/matches/${matchId}`, {
-        ...match,
-        feuilleDeMatch: updatedFeuille,
-      });
-    } catch (e) {
-      console.log('updatePaymentAmount error', e?.response?.data || e.message);
-      Alert.alert('Erreur', 'Impossible de modifier le montant');
-      loadData();
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -522,8 +410,7 @@ export default function MatchScreen() {
         0,
       ) || 0;
     const remaining = match.prixTotal - totalCollected;
-    const costPerPlayer =
-      playersPresent > 0 ? Math.round(match.prixTotal / playersPresent) : 0;
+    const costPerPlayer = cotisation(match.prixTotal, playersPresent);
 
     return {
       playersPresent,
@@ -589,7 +476,7 @@ export default function MatchScreen() {
                     </Text>
                     <Text style={styles.matchInfos}>🏟️ {match.terrain}</Text>
 
-                    {match.location && match.location.latitude && match.location.longitude && (
+                    {aUnePosition(match.localisation) && (
                       <View style={styles.locationActions}>
                         <TouchableOpacity
                           onPress={() => shareLocationWhatsApp(match)}
@@ -606,7 +493,7 @@ export default function MatchScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                          onPress={() => openInGoogleMaps(match.location)}
+                          onPress={() => openInGoogleMaps(match.localisation)}
                           style={[styles.locationButton, { marginLeft: 8 }]}
                         >
                           <Ionicons name="map-outline" size={16} color="#fff" />
@@ -702,83 +589,63 @@ export default function MatchScreen() {
                       <Text style={styles.tableHeaderText}>Montant</Text>
                     </View>
 
-                    {match.feuilleDeMatch?.map((j, index) => {
-                      const playerInfo = getPlayerInfo(j.joueurId);
+                    {match.feuilleDeMatch.map(j => (
+                      <View key={j._id} style={styles.playerRow}>
+                        <Text style={[styles.playerName, { flex: 2 }]}>{nomJoueur(j)}</Text>
 
-                      return (
-                        <View
-                          key={playerInfo.id || `player-${index}`}
-                          style={styles.playerRow}
+                        <TouchableOpacity
+                          style={[styles.presenceBtn, j.present && styles.presenceBtnActive]}
+                          onPress={() => modifierLigne(match, j, { present: !j.present })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${nomJoueur(j)} : ${j.present ? 'présent' : 'absent'}`}
                         >
-                          {/* Nom */}
-                          <Text style={[styles.playerName, { flex: 2 }]}>
-                            {playerInfo.name}
-                          </Text>
-
-                          {/* Présence */}
-                          <TouchableOpacity
-                            style={[
-                              styles.presenceBtn,
-                              j.present && styles.presenceBtnActive,
-                            ]}
-                            onPress={() =>
-                              playerInfo.id &&
-                              togglePresence(match._id, playerInfo.id)
-                            }
-                            disabled={loading || !playerInfo.id}
-                          >
-                            <Ionicons
-                              name={j.present ? 'checkmark' : 'close'}
-                              size={18}
-                              color={j.present ? '#fff' : '#999'}
-                            />
-                          </TouchableOpacity>
-
-                          {/* Paiement */}
-                          <TouchableOpacity
-                            style={[
-                              styles.payBtn,
-                              j.paye && styles.payBtnActive,
-                            ]}
-                            onPress={() =>
-                              playerInfo.id &&
-                              togglePaye(match._id, playerInfo.id)
-                            }
-                            disabled={
-                              loading || !j.present || !playerInfo.id
-                            }
-                          >
-                            <Ionicons
-                              name={
-                                j.paye
-                                  ? 'checkmark-circle'
-                                  : 'ellipse-outline'
-                              }
-                              size={20}
-                              color={j.paye ? '#16a34a' : '#ccc'}
-                            />
-                          </TouchableOpacity>
-
-                          {/* Montant */}
-                          <TextInput
-                            style={styles.amountInput}
-                            keyboardType="numeric"
-                            value={String(j.montantPaye ?? 0)}
-                            onChangeText={text =>
-                              playerInfo.id &&
-                              updatePaymentAmount(
-                                match._id,
-                                playerInfo.id,
-                                text,
-                              )
-                            }
-                            editable={
-                              !loading && !!j.present && !!playerInfo.id
-                            }
+                          <Ionicons
+                            name={j.present ? 'checkmark' : 'close'}
+                            size={18}
+                            color={j.present ? '#fff' : '#999'}
                           />
-                        </View>
-                      );
-                    })}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.payBtn, j.paye && styles.payBtnActive]}
+                          onPress={() =>
+                            modifierLigne(match, j, { montantPaye: j.paye ? 0 : stats.costPerPlayer })
+                          }
+                          disabled={!j.present && !j.paye}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${nomJoueur(j)} : ${j.paye ? 'a payé' : "n'a pas payé"}`}
+                        >
+                          <Ionicons
+                            name={j.paye ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={20}
+                            color={j.paye ? '#fff' : '#ccc'}
+                          />
+                        </TouchableOpacity>
+
+                        <ChampMontant
+                          style={styles.amountInput}
+                          montant={j.montantPaye}
+                          editable={j.present || j.paye}
+                          onValider={montantPaye => modifierLigne(match, j, { montantPaye })}
+                          accessibilityLabel={`Montant payé par ${nomJoueur(j)}`}
+                        />
+                      </View>
+                    ))}
+
+                    {players
+                      .filter(p => !match.feuilleDeMatch.some(j => j.joueurId === p._id))
+                      .map(p => (
+                        <TouchableOpacity
+                          key={p._id}
+                          style={styles.playerRow}
+                          onPress={() => inscrire(match, p)}
+                          accessibilityRole="button"
+                        >
+                          <Text style={[styles.playerName, { flex: 1, color: '#15803d' }]}>
+                            + Inscrire {p.name}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
                   </View>
                 )}
               </View>
@@ -800,7 +667,7 @@ export default function MatchScreen() {
                 {/* Date / heure */}
                 <TouchableOpacity
                   style={styles.dateButton}
-                  onPress={() => setShowDatePicker(true)}
+                  onPress={() => setShowDatePicker(ouvert => !ouvert)}
                   disabled={loading}
                 >
                   <Ionicons
@@ -815,24 +682,25 @@ export default function MatchScreen() {
                   </Text>
                 </TouchableOpacity>
 
-                {(showDatePicker || showTimePicker) &&
-                  Platform.OS === 'ios' && (
-                    <View style={{ height: 250, marginBottom: 12 }}>
-                      <DateTimePicker
-                        value={tempDate}
-                        mode={showDatePicker ? 'date' : 'time'}
-                        display="spinner"
-                        onChange={onDateTimeChange}
-                        style={{ flex: 1 }}
-                      />
-                    </View>
-                  )}
+                {Platform.OS === 'ios' && showDatePicker && (
+                  <View style={{ height: 250, marginBottom: 12 }}>
+                    <DateTimePicker
+                      value={dateChoisie}
+                      mode="datetime"
+                      display="spinner"
+                      onChange={onDateTimeChange}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                )}
 
                 {Platform.OS === 'android' &&
                   (showDatePicker || showTimePicker) && (
                     <DateTimePicker
-                      value={tempDate}
+                      key={showDatePicker ? 'jour' : 'heure'}
+                      value={dateChoisie}
                       mode={showDatePicker ? 'date' : 'time'}
+                      is24Hour
                       onChange={onDateTimeChange}
                     />
                   )}
@@ -875,7 +743,7 @@ export default function MatchScreen() {
                     color="#16a34a"
                   />
                   <Text style={styles.locationSelectText}>
-                    {newMatch.location
+                    {newMatch.localisation
                       ? '📍 Localisation sélectionnée ✓'
                       : 'Ajouter localisation (optionnel)'}
                   </Text>
@@ -963,13 +831,13 @@ export default function MatchScreen() {
                   </Text>
                 </TouchableOpacity>
 
-                {newMatch.location && (
+                {newMatch.localisation && (
                   <TouchableOpacity
                     style={styles.removeLocationBtn}
                     onPress={() => {
                       setNewMatch(prev => ({
                         ...prev,
-                        location: null,
+                        localisation: null,
                       }));
                       setCurrentLocation(null);
                     }}
